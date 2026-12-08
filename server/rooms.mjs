@@ -8,7 +8,7 @@ export class Rooms {
  rooms=new Map();
  send(peer,data){peer.send(JSON.stringify(data));}
  lobby(room){return {type:'lobby',code:room.code,host:room.host,players:[...room.players.values()].map(p=>({id:p.id,racer:p.racer,ready:p.ready,connected:!!p.peer})),phase:room.race?.phase??'lobby'};}
- broadcast(room,data){for(const p of room.players.values())if(p.peer)this.send(p.peer,data);}
+ broadcast(room,data){const wire=JSON.stringify(data);for(const p of room.players.values())p.peer?.send(wire);}
  receive(peer,message,now=Date.now()){
   if(!message||typeof message!=='object')throw Error('Invalid message.');
   const m=message;
@@ -40,7 +40,7 @@ export class Rooms {
    if(room.host!==p.id)throw Error('Only the host can start.');
    if(room.race&&room.race.phase!=='results')throw Error('A race is already running.');
    if(room.players.size<2||[...room.players.values()].some(q=>!q.ready||!q.peer))throw Error('At least two players must be connected and ready.');
-   room.race=createRace(p.racer,randomInt(0x100000000));room.last=now;
+   room.race=createRace(p.racer,randomInt(0x100000000));room.last=now;room.nextSnapshot=now;room.accumulator=0;
    for(const q of room.players.values()){q.input=neutralInput();q.seq=-1;}
    this.broadcast(room,{type:'started'});
   }else if(m.type==='input'){
@@ -76,7 +76,12 @@ export class Rooms {
    }
    let elapsed=Math.min(.25,(now-room.last)/1000);room.last=now;room.accumulator=(room.accumulator??0)+elapsed;
    while(room.accumulator>=STEP){stepRace(room.race,neutralInput(),STEP,true,inputs);room.accumulator-=STEP;}
-   if(!room.sent||now-room.sent>=50){room.sent=now;this.broadcast(room,{type:'state',race:room.race});}
+   if(room.nextSnapshot===undefined||now>=room.nextSnapshot){
+    // Keep the 20 Hz cadence aligned across late ticks without queuing catch-up packets.
+    const deadline=room.nextSnapshot??now;
+    room.nextSnapshot=deadline+(Math.floor((now-deadline)/50)+1)*50;
+    this.broadcast(room,{type:'state',race:room.race});
+   }
   }
  }
 }

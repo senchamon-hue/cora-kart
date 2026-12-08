@@ -8,15 +8,21 @@ export const WALL_HALF = 9.2;
 export const neutralInput = (): Input => ({ throttle: false, brake: false, steer: 0, drift: false });
 export const createKart = (p: Point, yaw: number, racerId=''): KartState => ({ ...p, yaw, racerId, vx: 0, vz: 0, speed: 0, charge: 0, boosting: 0, drifting: false, offroad: false, impact: 0 });
 export function nearestTrack(p: Point, track: Point[]) {
-  let best = { x: track[0].x, z: track[0].z, distance: Infinity, index: 0, t: 0, tx: 1, tz: 0 };
+  let bestX=track[0].x,bestZ=track[0].z,bestSquared=Infinity,index=0,bestT=0,dxBest=1,dzBest=0,lengthBest=1;
   for (let i = 0; i < track.length; i++) {
     const a = track[i], b = track[(i + 1) % track.length];
     const dx = b.x - a.x, dz = b.z - a.z, length2 = dx * dx + dz * dz;
+    if(length2===0)continue;
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / length2));
-    const x = a.x + dx * t, z = a.z + dz * t, distance = Math.hypot(p.x - x, p.z - z);
-    if (distance < best.distance) best = { x, z, distance, index: i, t, tx: dx / Math.sqrt(length2), tz: dz / Math.sqrt(length2) };
+    const x = a.x + dx * t, z = a.z + dz * t;
+    const ex=p.x-x,ez=p.z-z,distanceSquared=ex*ex+ez*ez;
+    if(distanceSquared<bestSquared){
+      bestX=x;bestZ=z;bestSquared=distanceSquared;index=i;bestT=t;
+      dxBest=dx;dzBest=dz;lengthBest=length2;
+    }
   }
-  return best;
+  const length=Math.sqrt(lengthBest);
+  return {x:bestX,z:bestZ,distance:Math.sqrt(bestSquared),index,t:bestT,tx:dxBest/length,tz:dzBest/length};
 }
 export function stepKart(s: KartState, input: Input, dt: number, track: Point[], obstacles: (Point & { radius: number })[] = []) {
   const stats=statsFor(s.racerId);
