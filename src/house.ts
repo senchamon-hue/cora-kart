@@ -1,4 +1,5 @@
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {makeWallSign} from './wall-sign.ts';
 import * as THREE from 'three';
 import { estate, home } from './track.ts';
 
@@ -95,8 +96,15 @@ export function makeHome() {
   }
   const tileGeometry=new THREE.BufferGeometry();tileGeometry.setAttribute('position',new THREE.Float32BufferAttribute(tileLines,3));root.add(new THREE.LineSegments(tileGeometry,new THREE.LineBasicMaterial({color:'#807663'})));
   for(const x of [.98,2.18]){cube(x,.53,-13.3,.35,1.06,.36,frame);cube(x,1.1,-13.3,.47,.12,.47,frame);}
-  const gate=cube(1.58,.47,-13.3,.86,.82,.08,door);gate.name='front garden gate';
-  for(let i=0;i<7;i++)cube(1.22+i*.12,.47,-13.36,.035,.72,.03,metal);
+  // An open pair of iron leaves makes the garden entrance easy to recognise.
+  const gardenGate=new THREE.Group();gardenGate.name='front garden gate';root.add(gardenGate);
+  for(const side of [-1,1]){
+    const leafGate=new THREE.Group();leafGate.position.set(1.58+side*.53,0,-13.3);leafGate.rotation.y=side*.8;gardenGate.add(leafGate);
+    const add=(x:number,y:number,w:number,h:number)=>{const bar=new THREE.Mesh(new THREE.BoxGeometry(w,h,.055),door);bar.position.set(x,y,0);bar.castShadow=true;leafGate.add(bar);};
+    for(const y of [.22,1.06])add(-side*.24,y,.48,.06);
+    for(let i=0;i<5;i++)add(-side*(.045+i*.1),.64,.032,.86);
+    add(-side*.45,.68,.055,.92);
+  }
   // Low shrubs and the hedge against the tall corner boundary.
   for(let i=0;i<13;i++){
     const shrub=new THREE.Mesh(new THREE.IcosahedronGeometry(.48,1),leaf);shrub.scale.set(.8,1.25,1);shrub.position.set(-2.65,.65,-5.2-i*.5);root.add(shrub);
@@ -123,5 +131,7 @@ export function makeHome() {
     const merged=mergeGeometries(flat);if(!merged)throw new Error('House geometry could not be combined');
     const mesh=new THREE.Mesh(merged,m);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);flat.forEach(g=>g.dispose());
   }
+  const address=makeWallSign('3 VERBENA LAWN',"CORA’S HOUSE",4.6,1.2);address.position.set(-.9,1.45,-13.53);root.add(address);
+  const sideAddress=makeWallSign('3 VERBENA LAWN',"CORA’S HOUSE",5.2,1.25);sideAddress.position.set(-3.38,1.22,-8.3);sideAddress.rotation.y=Math.PI/2;root.add(sideAddress);
   return root;
 }

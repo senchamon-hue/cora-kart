@@ -1,5 +1,6 @@
 import {applySpeedBumps} from './speed-bumps.ts';
 import {makeOnline} from './online.ts';
+import {makeNetworkView} from './network-view.ts';
 import {statsFor} from './vehicle-stats.ts';
 import './style.css';
 import {makeAudio} from './audio';
@@ -71,6 +72,7 @@ document.documentElement.classList.toggle('touch-mode',touchMode);
 let mode:'menu'|'drive'|'pause'|'results'='menu',sessionType:'race'|'practice'='race',low=touchMode,elapsed=0,time=0,accumulator=0,last=0,frameCount=0,fpsTime=0,uiTime=0;
 let state=createKart(start,startYaw),toastUntil=0,race:Race|null=null;
 let online:ReturnType<typeof makeOnline>|null=null;
+const networkView=makeNetworkView();
 // Dev-only UI inspection when the remote QA browser has no WebGL. This flag
 // and fixture path are removed from production by Vite's DEV constant.
 let view:Pick<ReturnType<typeof makeScene>,'render'|'quality'|'setRacer'>;
@@ -211,7 +213,8 @@ function frame(now:number){
     while(accumulator>=STEP){accumulator-=STEP;if(race){stepRace(race,input,STEP);state=race.player.state;elapsed=race.time;if(race.phase==='results'){sound.update(state,race,true);showResults();break;}}else{stepKart(state,input,STEP,track,obstacles);applySpeedBumps(state);elapsed+=STEP;}}
   }else accumulator=0;
   sound.update(state,race,mode==='drive'&&!document.hidden);
-  view.render(state,dt,mode==='menu'?'menu':mode==='pause'?'pause':'drive',time,input.steer,false,race);
+  const displayRace=online?.active&&race?networkView.render(race,now):race;
+  view.render(displayRace?.player.state??state,dt,mode==='menu'?'menu':mode==='pause'?'pause':'drive',time,input.steer,false,displayRace);
   if(uiTime>.08){updateUI();uiTime=0;}if(fpsTime>=.75){el('performance').textContent=`${Math.round(frameCount/fpsTime)} FPS`;fpsTime=0;frameCount=0;}
   if(now>toastUntil)el('toast').classList.remove('show');requestAnimationFrame(frame);
 }
@@ -236,6 +239,7 @@ online=makeOnline({
   race:(snapshot,first)=>{
     if(race?.phase==='results'&&snapshot.phase==='results')return;
     race=snapshot;state=race.player.state;elapsed=race.time;
+    if(first)networkView.reset();networkView.push(race,performance.now());
     if(first){view.setRacer(race.player.id);lastItemEvent=0;boardKey='';mode='drive';clearControls();el('overlay').classList.remove('celebration');el('overlay').classList.add('hidden');el('menu').classList.add('hidden');el('hud').classList.remove('hidden');el('session-tag').textContent='BAYSIDE / ONLINE RACE';for(const id of ['race-info','leaderboard','item-panel','use-item'])el(id).classList.remove('hidden');}
     if(race.phase==='results')showResults();
   },

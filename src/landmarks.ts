@@ -1,4 +1,5 @@
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {makeWallSign} from './wall-sign.ts';
 import * as THREE from 'three';
 import {estate,track} from './track.ts';
 import {nearestTrack} from './physics.ts';
@@ -123,5 +124,10 @@ box(face,0,.55,d/2+4,w+3,1.1,.4,brick);box(face,0,1.25,d/2+4,w+3,.5,.65,hedge);}
  root.traverse(o=>{if(!(o instanceof THREE.Mesh)||!o.visible||Array.isArray(o.material))return;const g=o.geometry.clone().applyMatrix4(o.matrixWorld);if(!batches.has(o.material))batches.set(o.material,[]);batches.get(o.material)!.push(g);originals.push(o);});
  for(const o of originals){o.removeFromParent();o.geometry.dispose();}
  for(const [material,geometries] of batches){const mesh=new THREE.Mesh(mergeGeometries(geometries)!,material);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);geometries.forEach(g=>g.dispose());}
+ // Added after batching so each texture stays on its named landmark wall.
+ const schoolSign=makeWallSign('MUIRE IOSEF JUNIOR SCHOOL','BAYSIDE · CORA’S SCHOOL',13,2.0);schoolSign.position.set(-15,2.5,7.3);schoolSign.rotation.y=Math.PI;school.add(schoolSign);
+ for(const side of [-1,1]){
+  const pubSign=makeWallSign('THE BAYSIDE INN','BAYSIDE SQUARE',10,1.5);pubSign.position.set(0,2.65,side*(d/2+.5));pubSign.rotation.y=side>0?Math.PI:0;inn.add(pubSign);
+ }
  return root;
 }
