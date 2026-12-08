@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: cora-kart-race-server
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://cora-kart-christmas-2026.sencham.chatgpt.site

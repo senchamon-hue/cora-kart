@@ -1,0 +1,5 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import * as THREE from 'three';import {makePodium} from '../src/podium.ts';import {createRace} from '../src/race.ts';
+test('podium uses actual finish order, hides seated drivers and remains bounded across rematches',()=>{
+ const race=createRace();race.phase='results';race.racers.forEach((r,i)=>{r.finishedAt=200+i;r.finishPlace=i+1;});const p=makePodium();p.prepare(race);let actors=0,drivers=0;p.scene.traverse(o=>{if(o.name==='selection-actor')actors++;if(o.name==='driver'){drivers++;assert(!o.visible);}if(o instanceof THREE.Mesh){assert(o.geometry?.morphAttributes);assert(o.geometry.attributes.position.array.every(Number.isFinite));}});assert.equal(actors,3);assert.equal(drivers,3);assert(p.scene.getObjectByName('winner trophy'));
+ const count=()=>{let n=0;p.scene.traverse(()=>n++);return n;};const before=count();p.prepare(race);assert.equal(count(),before);p.clear();assert(!p.scene.getObjectByName('winner trophy'));p.prepare(race);assert.equal(count(),before);
+});

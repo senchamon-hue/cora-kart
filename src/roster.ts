@@ -1,0 +1,4 @@
+// Cora has a provisional reference-driven model; the remaining family awaits references.
+export const roster = ['Sencha','Saoirse','Ellie','Keelin','Caroline','Sean','Peanut','Cora'].map(name => ({
+  id:name.toLowerCase(), name, characterAsset:name==='Peanut'?'procedural:peanut-v1':name==='Caroline'?'procedural:caroline-v1':name==='Sean'?'procedural:sean-v1':name==='Keelin'?'procedural:keelin-v1':name==='Ellie'?'procedural:ellie-v1':name==='Saoirse'?'procedural:saoirse-v1':name==='Sencha'?'procedural:sencha-v1':name==='Cora'?'procedural:cora-v1':null, vehicleAsset:name==='Peanut'?'procedural:hotdog-v1':name==='Caroline'?'procedural:white-leaf-v1':name==='Sean'?'procedural:white-range-rover-v1':name==='Keelin'?'procedural:blue-4x4-v1':name==='Ellie'?'procedural:donut-car-v1':name==='Saoirse'?'procedural:dublin-bus-v1':name==='Sencha'?'procedural:black-coupe-v1':name==='Cora'?'procedural:rocket-trike-v1':null,
+}));
