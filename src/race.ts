@@ -11,7 +11,8 @@ export const testColors=['#ef775e','#bba5ed','#64bcd0','#e7a5bd','#88b989','#e5b
 import {mod,courseLength,gateSpacing,coursePoint,courseProjection,gates,GATE_COUNT} from './course.ts';
 export {courseLength,gateSpacing,coursePoint,courseProjection,gates,GATE_COUNT} from './course.ts';
 export type RaceProgress={passed:number;distance:number;previous:Point;lapTimes:number[];lastLapAt:number};
-export type Racer={launching?:boolean;id:string;name:string;color:string;slot:number;player:boolean;state:KartState;progress:RaceProgress;finishedAt:number|null;dnf:boolean;finishPlace:number|null;lane:number;preferredLane:number;stuck:number;bestDistance:number;recoveries:number;ghost:number;item:ItemKind|null;itemReadyAt:number;nextPickupAt:number;shieldUntil:number;stunUntil:number;immuneUntil:number};
+export type RacerController='human'|'ai'|'takeover';
+export type Racer={controller?:RacerController;launching?:boolean;id:string;name:string;color:string;slot:number;player:boolean;state:KartState;progress:RaceProgress;finishedAt:number|null;dnf:boolean;finishPlace:number|null;lane:number;preferredLane:number;stuck:number;bestDistance:number;recoveries:number;ghost:number;item:ItemKind|null;itemReadyAt:number;nextPickupAt:number;shieldUntil:number;stunUntil:number;immuneUntil:number};
 export type Race={phase:'countdown'|'racing'|'finishing'|'results';countdown:number;time:number;racers:Racer[];player:Racer;finishOrder:string[];items:ItemSystem};
 export function createRace(playerId='cora',seed=2026):Race{
   const selected=roster.find(r=>r.id===playerId)??roster[7];
@@ -22,6 +23,8 @@ export function createRace(playerId='cora',seed=2026):Race{
   });
   return {phase:'countdown',countdown:3,time:0,racers,player:racers[7],finishOrder:[],items:createItemSystem(seed)};
 }
+export const racerController=(r:Racer):RacerController=>r.controller??(r.player?'human':'ai');
+export const controllerLabel=(r:Racer)=>r.player?'YOU':racerController(r)==='human'?'HUMAN':racerController(r)==='takeover'?'AI NOW':'AI';
 export const lapsCompleted=(r:Racer)=>Math.max(0,Math.floor((r.progress.passed-1)/GATE_COUNT));
 export const currentLap=(r:Racer)=>Math.min(TOTAL_LAPS,lapsCompleted(r)+1);
 export function standings(race:Race){return [...race.racers].sort((a,b)=>{
@@ -66,7 +69,12 @@ export function recoverRacer(r:Racer){
   const p=coursePoint(r.progress.distance,r.player?0:r.preferredLane*.7);
   r.state=createKart(p,p.yaw,r.id);r.progress.previous={x:p.x,z:p.z};r.ghost=1;r.stunUntil=0;r.immuneUntil=0;r.stuck=0;r.bestDistance=r.progress.distance;r.recoveries++;
 }
-export function aiInput(race:Race,r:Racer,dt:number):Input{
+// Modest race pace assistance applies only to AI, based on earned course
+// progress (not physical distance or a skipped checkpoint).
+export function aiRacePace(gap:number){
+  return 1+Math.min(.18,Math.max(0,(gap-18)/145*.18))-Math.min(.10,Math.max(0,(-gap-35)/170*.10));
+}
+export function aiInput(race:Race,r:Racer,dt:number,pace=1):Input{
   if(r.launching){const wanted=Math.atan2(20-r.state.x,-1.8-r.state.z),error=Math.atan2(Math.sin(wanted-r.state.yaw),Math.cos(wanted-r.state.yaw));return {throttle:r.state.speed<15,brake:false,steer:Math.max(-1,Math.min(1,-error*2.6)),drift:false};}
   const s=r.state,projection=courseProjection(s),lookahead=7+Math.max(0,s.speed)*.48;
   let desired=r.preferredLane;
@@ -80,7 +88,7 @@ export function aiInput(race:Race,r:Racer,dt:number):Input{
   const wanted=Math.atan2(target.x-s.x,target.z-s.z),error=Math.atan2(Math.sin(wanted-s.yaw),Math.cos(wanted-s.yaw));
   const turn=Math.abs(Math.atan2(Math.sin(future.yaw-Math.atan2(projection.tx,projection.tz)),Math.cos(future.yaw-Math.atan2(projection.tx,projection.tz))));
   const stats=statsFor(r.id);
-  const speed=Math.min(s.boosting>0?stats.boost-3:stats.speed*.9,turn>.42?9.5:turn>.22?12.0:28,Math.abs(error)>.40?10:21);
+  const speed=Math.min(s.boosting>0?stats.boost-3:stats.speed*.98*pace,turn>.42?10.5:turn>.22?13.5:29,Math.abs(error)>.40?10.5:29);
   return {throttle:s.speed<speed,brake:s.speed>speed+1.0,steer:Math.max(-1,Math.min(1,-error*2.6)),drift:false};
 }
 // Directional contact envelope covers the length of the visible vehicles
@@ -120,13 +128,17 @@ export function stepRace(race:Race,input:Input,dt:number,autoplayPlayer=false,hu
   if(race.phase==='countdown'){race.countdown=Math.max(0,race.countdown-dt);if(race.countdown<1e-6){race.phase='racing';race.countdown=0;}return;}
   race.time+=dt;
   for(const r of race.racers)if(!humanInputs?.[r.id]&&(!r.player||autoplayPlayer)&&r.finishedAt===null)useAIItem(race,r);
+  const humanProgress=race.racers.filter(r=>r.finishedAt===null&&(humanInputs?Object.hasOwn(humanInputs,r.id):r.player&&!autoplayPlayer)).map(r=>r.progress.distance);
+  const reference=humanProgress.length?Math.max(...humanProgress):Math.max(...race.racers.map(r=>r.progress.distance));
   for(const r of race.racers){
     r.ghost=Math.max(0,r.ghost-dt);
     if(r.finishedAt!==null){r.state.speed=0;r.state.vx=0;r.state.vz=0;continue;}
-    let control=humanInputs?.[r.id]??(r.player&&!autoplayPlayer?input:aiInput(race,r,dt));
+    const human=humanInputs?Object.hasOwn(humanInputs,r.id):r.player&&!autoplayPlayer;
+    const pace=human?1:aiRacePace(reference-r.progress.distance);
+    let control=humanInputs?.[r.id]??(human?input:aiInput(race,r,dt,pace));
     if(r.stunUntil>race.time)control={...control,throttle:false,brake:false,drift:false};
     const onSpur=r.launching||(r.state.x<5&&Math.abs(r.state.z+1.8)<7.4);
-    stepKart(r.state,control,dt,onSpur?launchRoad:track,obstacles);
+    stepKart(r.state,control,dt,onSpur?launchRoad:track,obstacles,pace);
     applySpeedBumps(r.state);
     if(onSpur&&r.state.x< -57){r.state.x=-57;r.state.vx=Math.abs(r.state.vx)*.4;r.state.speed*=.4;r.state.yaw=Math.PI/2;r.state.impact=.2;}
     if(r.launching&&r.state.x>=5){r.launching=false;r.progress.passed=1;r.progress.previous={x:r.state.x,z:r.state.z};r.bestDistance=0;r.stuck=0;}
