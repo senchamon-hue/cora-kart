@@ -4,6 +4,7 @@ import {neutralInput,STEP} from '../src/physics.ts';
 import {useItem} from '../src/items.ts';
 import {roster} from '../src/roster.ts';
 
+const LOBBY_GRACE=5*60*1000;
 export class Rooms {
  rooms=new Map();
  send(peer,data){peer.send(JSON.stringify(data));}
@@ -23,8 +24,10 @@ export class Rooms {
    }else room=this.rooms.get(String(m.code).toUpperCase());
    if(!room)throw Error('Room not found. Check the six-character code.');
    if(m.type==='reconnect'){
-    const p=[...room.players.values()].find(p=>p.token===m.token);if(!p||p.peer)throw Error('This seat cannot be reconnected.');
+    const p=[...room.players.values()].find(p=>p.token===m.token);if(!p)throw Error('This seat cannot be reconnected.');
+    const previous=p.peer;
     p.peer=peer;p.last=now;p.seq=-1;p.input=neutralInput();peer.player=p;peer.room=room;
+    if(previous&&previous!==peer)previous.close();
     this.send(peer,{type:'welcome',code:room.code,id:p.id,token:p.token,racer:p.racer});this.broadcast(room,this.lobby(room));return;
    }
    if(room.race)throw Error('This race has started. Join after the rematch.');
@@ -35,7 +38,9 @@ export class Rooms {
    this.send(peer,{type:'welcome',code:room.code,id:p.id,token:p.token,racer:p.racer});this.broadcast(room,this.lobby(room));return;
   }
   const p=peer.player,room=peer.room;if(!p||p.peer!==peer)throw Error('Join a room first.');p.last=now;
-  if(m.type==='ready'){if(room.race)throw Error('The race has already started.');p.ready=!!m.ready;this.broadcast(room,this.lobby(room));}
+  if(m.type==='leave'){
+   this.removeSeat(room,p);peer.player=null;peer.room=null;return;
+  }else if(m.type==='ready'){if(room.race)throw Error('The race has already started.');p.ready=!!m.ready;this.broadcast(room,this.lobby(room));}
   else if(m.type==='start'){
    if(room.host!==p.id)throw Error('Only the host can start.');
    if(room.race&&room.race.phase!=='results')throw Error('A race is already running.');
@@ -60,15 +65,23 @@ export class Rooms {
  }
  disconnect(peer,now=Date.now()){
   const p=peer.player,room=peer.room;if(!p||p.peer!==peer)return;p.peer=null;p.last=now;p.input=neutralInput();
-  if(!room.race)room.players.delete(p.id);
-  if(room.host===p.id)room.host=[...room.players.values()].find(q=>q.peer)?.id??p.id;
-  if(!room.players.size)this.rooms.delete(room.code);
+  // During brief mobile backgrounding retain the seat and host identity.
   this.broadcast(room,this.lobby(room));
+ }
+ removeSeat(room,p){
+  room.players.delete(p.id);
+  if(room.host===p.id)room.host=[...room.players.values()].find(q=>q.peer)?.id??[...room.players.keys()][0]??null;
+  if(!room.players.size)this.rooms.delete(room.code);
+  else this.broadcast(room,this.lobby(room));
  }
  tick(now=Date.now()){
   for(const room of this.rooms.values()){
+   if(!room.race||room.race.phase==='results'){
+    for(const p of [...room.players.values()])if(!p.peer&&now-p.last>LOBBY_GRACE)this.removeSeat(room,p);
+    if(!room.players.size)continue;
+   }
    if([...room.players.values()].some(p=>p.peer))room.emptySince=null;else room.emptySince??=now;
-   if(now-room.created>2*60*60*1000||(room.emptySince&&now-room.emptySince>60000)){for(const p of room.players.values())p.peer?.close();this.rooms.delete(room.code);continue;}
+   if(now-room.created>2*60*60*1000||(room.emptySince&&now-room.emptySince>LOBBY_GRACE)){for(const p of room.players.values())p.peer?.close();this.rooms.delete(room.code);continue;}
    if(!room.race){room.last=now;continue;}
    const inputs={};for(const p of room.players.values()){
     // Freeze stale controls immediately; AI takes over a disconnected seat.
