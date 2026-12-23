@@ -60,6 +60,7 @@ export class Rooms {
    if(room.race&&room.race.phase!=='results')throw Error('A race is already running.');
    if(room.players.size<2||[...room.players.values()].some(q=>!q.ready||!q.peer))throw Error('At least two players must be connected and ready.');
    room.race=createRace(p.racer,randomInt(0x100000000));room.last=now;room.nextSnapshot=now;room.accumulator=0;
+   room.initialHumans=new Set([...room.players.values()].map(q=>q.racer));
    for(const q of room.players.values()){q.input=neutralInput();q.seq=-1;}
    this.broadcast(room,{type:'started'});
   }else if(m.type==='input'){
@@ -111,6 +112,8 @@ export class Rooms {
     // Keep the 20 Hz cadence aligned across late ticks without queuing catch-up packets.
     const deadline=room.nextSnapshot??now;
     room.nextSnapshot=deadline+(Math.floor((now-deadline)/50)+1)*50;
+    // Use the same connected-seat membership as the simulation, not the host/player flag.
+    for(const r of room.race.racers)r.controller=Object.hasOwn(inputs,r.id)?'human':room.initialHumans?.has(r.id)?'takeover':'ai';
     this.broadcast(room,{type:'state',race:room.race});
    }
   }
