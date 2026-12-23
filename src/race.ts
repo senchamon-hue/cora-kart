@@ -83,22 +83,36 @@ export function aiInput(race:Race,r:Racer,dt:number):Input{
   const speed=Math.min(s.boosting>0?stats.boost-3:stats.speed*.9,turn>.42?9.5:turn>.22?12.0:28,Math.abs(error)>.40?10:21);
   return {throttle:s.speed<speed,brake:s.speed>speed+1.0,steer:Math.max(-1,Math.min(1,-error*2.6)),drift:false};
 }
-export function resolveKartContacts(racers:Racer[]){
-  for(let i=0;i<racers.length;i++)for(let j=i+1;j<racers.length;j++){
-    const a=racers[i],b=racers[j];if(a.ghost>0||b.ghost>0||a.finishedAt!==null||b.finishedAt!==null)continue;
-    const dx=b.state.x-a.state.x,dz=b.state.z-a.state.z,distance=Math.hypot(dx,dz),min=KART_RADIUS*2;
-    if(distance>=min)continue;
+// Directional contact envelope covers the length of the visible vehicles
+// as well as their sides. Contacts conserve most momentum and never kick
+// the kart heading around.
+export function resolveKartPair(a:Racer,b:Racer){
+    if(a.ghost>0||b.ghost>0||a.finishedAt!==null||b.finishedAt!==null)return;
+    if(Math.abs((a.state.elevation??0)-(b.state.elevation??0))>1.1)return;
+    const dx=b.state.x-a.state.x,dz=b.state.z-a.state.z,distance=Math.hypot(dx,dz);
+    if(distance>=4.3)return;
+    const nx=distance>.001?dx/distance:1,nz=distance>.001?dz/distance:0;
+    const radius=(r:Racer)=>{
+      const forward=nx*Math.sin(r.state.yaw)+nz*Math.cos(r.state.yaw);
+      const length=r.id==='saoirse'?2.1:1.85;
+      return Math.hypot(KART_RADIUS*Math.sqrt(Math.max(0,1-forward*forward)),length*forward);
+    };
+    const min=radius(a)+radius(b);
+    if(distance>=min)return;
     const ma=statsFor(a.id).mass,mb=statsFor(b.id).mass,total=ma+mb;
-    const nx=distance>.001?dx/distance:1,nz=distance>.001?dz/distance:0,push=min-distance+.002;
+    const push=min-distance+.002;
     a.state.x-=nx*push*mb/total;a.state.z-=nz*push*mb/total;b.state.x+=nx*push*ma/total;b.state.z+=nz*push*ma/total;
     const closing=(b.state.vx-a.state.vx)*nx+(b.state.vz-a.state.vz)*nz;
-    if(closing<0){const impulse=-closing*1.12/(1/ma+1/mb);a.state.vx-=nx*impulse/ma;a.state.vz-=nz*impulse/ma;b.state.vx+=nx*impulse/mb;b.state.vz+=nz*impulse/mb;}
+    // Zero restitution: slide apart with a small, mass-weighted impulse.
+    if(closing<0){const impulse=Math.min(-closing*.9,5)/(1/ma+1/mb);a.state.vx-=nx*impulse/ma;a.state.vz-=nz*impulse/ma;b.state.vx+=nx*impulse/mb;b.state.vz+=nz*impulse/mb;}
     for(const r of [a,b]){
-      const s=r.state;s.speed=Math.max(-3,s.vx*Math.sin(s.yaw)+s.vz*Math.cos(s.yaw));s.impact=.16;s.charge=0;s.drifting=false;
+      const s=r.state;s.speed=Math.max(-3,s.vx*Math.sin(s.yaw)+s.vz*Math.cos(s.yaw));
       const near=nearestTrack(s,Math.abs(s.z+1.8)<7.4&&s.x<5?launchRoad:track),limit=WALL_HALF-.75;
       if(near.distance>limit){s.x=near.x+(s.x-near.x)/near.distance*limit;s.z=near.z+(s.z-near.z)/near.distance*limit;}
     }
-  }
+}
+export function resolveKartContacts(racers:Racer[]){
+  for(let i=0;i<racers.length;i++)for(let j=i+1;j<racers.length;j++)resolveKartPair(racers[i],racers[j]);
 }
 export function finalizeRace(race:Race){for(const r of race.racers){if(r.finishedAt===null)r.dnf=true;r.state.speed=0;r.state.vx=0;r.state.vz=0;r.state.boosting=0;r.state.drifting=false;}race.phase='results';}
 export function stepRace(race:Race,input:Input,dt:number,autoplayPlayer=false,humanInputs?:Record<string,Input>){
