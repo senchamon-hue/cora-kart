@@ -32,14 +32,25 @@ export class Rooms {
    }
    if(room.race)throw Error('This race has started. Join after the rematch.');
    if(!roster.some(r=>r.id===m.racer))throw Error('Choose one of the eight racers.');
-   if([...room.players.values()].some(p=>p.racer===m.racer))throw Error('That racer is already taken. Choose another.');
    if(room.players.size>=8)throw Error('All eight seats are taken.');
-   const p={id:randomBytes(8).toString('hex'),token:randomBytes(24).toString('hex'),racer:m.racer,ready:false,peer,last:now,input:neutralInput(),seq:-1};room.players.set(p.id,p);room.host??=p.id;peer.player=p;peer.room=room;
-   this.send(peer,{type:'welcome',code:room.code,id:p.id,token:p.token,racer:p.racer});this.broadcast(room,this.lobby(room));return;
+   const taken=new Set([...room.players.values()].map(p=>p.racer));
+   const assigned=taken.has(m.racer)?roster.find(r=>!taken.has(r.id))?.id:m.racer;
+   if(!assigned)throw Error('All eight seats are taken.');
+   const p={id:randomBytes(8).toString('hex'),token:randomBytes(24).toString('hex'),racer:assigned,ready:false,peer,last:now,input:neutralInput(),seq:-1};room.players.set(p.id,p);room.host??=p.id;peer.player=p;peer.room=room;
+   this.send(peer,{type:'welcome',code:room.code,id:p.id,token:p.token,racer:p.racer,preferred:m.racer});this.broadcast(room,this.lobby(room));return;
   }
   const p=peer.player,room=peer.room;if(!p||p.peer!==peer)throw Error('Join a room first.');p.last=now;
   if(m.type==='leave'){
    this.removeSeat(room,p);peer.player=null;peer.room=null;return;
+  }else if(m.type==='selectRacer'){
+   if(room.race)throw Error('You can change racers in the lobby after the race.');
+   if(!roster.some(r=>r.id===m.racer))throw Error('Choose one of the eight racers.');
+   if([...room.players.values()].some(q=>q!==p&&q.racer===m.racer)){
+    this.broadcast(room,this.lobby(room));
+    throw Error('That racer was just taken. Please choose another.');
+   }
+   if(p.racer!==m.racer){p.racer=m.racer;p.ready=false;}
+   this.broadcast(room,this.lobby(room));
   }else if(m.type==='ready'){if(room.race)throw Error('The race has already started.');p.ready=!!m.ready;this.broadcast(room,this.lobby(room));}
   else if(m.type==='start'){
    if(room.host!==p.id)throw Error('Only the host can start.');
