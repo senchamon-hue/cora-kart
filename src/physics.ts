@@ -1,7 +1,7 @@
 import {statsFor} from './vehicle-stats.ts';
 export type Point = { x: number; z: number };
 export type Input = { throttle: boolean; brake: boolean; steer: number; drift: boolean };
-export type KartState = Point & { elevation?: number; verticalSpeed?: number; bumpCooldown?: number; racerId?: string; yaw: number; vx: number; vz: number; speed: number; charge: number; boosting: number; drifting: boolean; offroad: boolean; impact: number };
+export type KartState = Point & { elevation?: number; verticalSpeed?: number; bumpCooldown?: number; racerId?: string; steering?: number; yaw: number; vx: number; vz: number; speed: number; charge: number; boosting: number; drifting: boolean; offroad: boolean; impact: number };
 export const STEP = 1 / 60;
 export const ROAD_HALF = 6.5;
 export const WALL_HALF = 9.2;
@@ -51,7 +51,13 @@ export function stepKart(s: KartState, input: Input, dt: number, track: Point[],
   s.speed = Math.max(-5, Math.min(s.speed, Math.max(31,stats.boost)));
   if (s.speed > limit) s.speed = Math.max(limit, previousSpeed - (s.offroad ? 25 : 8) * dt);
   const speedFactor = Math.min(1, Math.abs(s.speed) / 8);
-  s.yaw -= input.steer * (s.drifting ? stats.drift : stats.handling) * speedFactor * Math.sign(s.speed) * dt;
+  // Respond immediately to a press or reversal, and ease out over ~0.1s
+  // after release. The short tail removes the abrupt digital steering stop.
+  const requested=Math.max(-1,Math.min(1,input.steer));
+  const previousSteer=s.steering??0;
+  s.steering=requested!==0?requested:previousSteer*Math.exp(-dt*12);
+  if(Math.abs(s.steering)<.005||speedFactor<.01)s.steering=0;
+  s.yaw -= s.steering * (s.drifting ? stats.drift : stats.handling) * speedFactor * Math.sign(s.speed) * dt;
   const grip = s.drifting ? 3.5 : stats.grip;
   const blend = 1 - Math.exp(-grip * dt);
   s.vx += (Math.sin(s.yaw) * s.speed - s.vx) * blend;
@@ -73,7 +79,7 @@ export function stepKart(s: KartState, input: Input, dt: number, track: Point[],
       s.speed = Math.hypot(s.vx, s.vz) * direction;
       s.yaw = Math.atan2(s.vx * direction, s.vz * direction);
       s.x -= nx * .2; s.z -= nz * .2;
-      s.boosting = 0; s.impact = .25;
+      s.boosting = 0; s.steering=0; s.impact = .25;
     }
     s.charge = 0; s.drifting = false;
   }
