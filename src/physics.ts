@@ -24,7 +24,7 @@ export function nearestTrack(p: Point, track: Point[]) {
   const length=Math.sqrt(lengthBest);
   return {x:bestX,z:bestZ,distance:Math.sqrt(bestSquared),index,t:bestT,tx:dxBest/length,tz:dzBest/length};
 }
-export function stepKart(s: KartState, input: Input, dt: number, track: Point[], obstacles: (Point & { radius: number })[] = []) {
+export function stepKart(s: KartState, input: Input, dt: number, track: Point[], obstacles: (Point & { radius: number })[] = [], aiPace=1) {
   const stats=statsFor(s.racerId);
   s.bumpCooldown=Math.max(0,(s.bumpCooldown??0)-dt);
   s.verticalSpeed=(s.verticalSpeed??0)-9.8*dt;s.elevation=Math.max(0,(s.elevation??0)+s.verticalSpeed*dt);
@@ -41,23 +41,26 @@ export function stepKart(s: KartState, input: Input, dt: number, track: Point[],
     if (wasDrifting && !input.drift && s.charge >= .65 && !s.offroad && s.speed > 5) s.boosting = .85 + Math.min(s.charge, 1.6) * .25;
     s.charge = 0;
   }
-  const limit = s.offroad ? stats.grass : s.boosting > 0 ? stats.boost : stats.speed;
-  let accel = input.throttle ? stats.acceleration : -Math.sign(s.speed) * 3.6;
+  const limit = s.offroad ? stats.grass : s.boosting > 0 ? stats.boost : stats.speed * aiPace;
+  let accel = input.throttle ? stats.acceleration * Math.max(1,aiPace) : -Math.sign(s.speed) * 3.6;
   if (input.brake) accel = s.speed > .6 ? -24 : -7;
   if (s.boosting > 0 && !input.brake) accel += 19;
   const previousSpeed = s.speed;
   if (!input.throttle && !input.brake && Math.abs(s.speed) < .1) s.speed = 0;
   else s.speed += accel * dt;
-  s.speed = Math.max(-5, Math.min(s.speed, Math.max(31,stats.boost)));
+  s.speed = Math.max(-5, Math.min(s.speed, Math.max(31,stats.boost,stats.speed*aiPace)));
   if (s.speed > limit) s.speed = Math.max(limit, previousSpeed - (s.offroad ? 25 : 8) * dt);
   const speedFactor = Math.min(1, Math.abs(s.speed) / 8);
-  // Respond immediately to a press or reversal, and ease out over ~0.1s
-  // after release. The short tail removes the abrupt digital steering stop.
+  // A digital tap eases into a turn, then settles promptly without a long
+  // steering tail. Reversals respond immediately instead of fighting the old input.
   const requested=Math.max(-1,Math.min(1,input.steer));
   const previousSteer=s.steering??0;
-  s.steering=requested!==0?requested:previousSteer*Math.exp(-dt*12);
+  const start=requested*previousSteer<0?0:previousSteer;
+  const response=requested===0?25:90;
+  s.steering=start+(requested-start)*(1-Math.exp(-dt*response));
   if(Math.abs(s.steering)<.005||speedFactor<.01)s.steering=0;
-  s.yaw -= s.steering * (s.drifting ? stats.drift : stats.handling) * speedFactor * Math.sign(s.speed) * dt;
+  const highSpeedSteer=s.drifting?1:1-.18*Math.max(0,Math.min(1,(Math.abs(s.speed)-8)/15));
+  s.yaw -= s.steering * (s.drifting ? stats.drift : stats.handling) * highSpeedSteer * speedFactor * Math.sign(s.speed) * dt;
   const grip = s.drifting ? 3.5 : stats.grip;
   const blend = 1 - Math.exp(-grip * dt);
   s.vx += (Math.sin(s.yaw) * s.speed - s.vx) * blend;
