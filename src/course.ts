@@ -15,4 +15,10 @@ export function coursePoint(distance:number,offset=0){
   return {x:a.x+(b.x-a.x)*t-tz*offset,z:a.z+(b.z-a.z)*t+tx*offset,tx,tz,yaw:Math.atan2(tx,tz)};
 }
 export function courseProjection(p:Point){const n=nearestTrack(p,track);return {...n,along:mod(cumulative[n.index]+n.t*lengths[n.index]-startDistance,courseLength)};}
-export const gates=Array.from({length:GATE_COUNT},(_,i)=>coursePoint(i*gateSpacing));
+// Place checkpoints on straight road sections; an evenly spaced plane at
+// the pub dogleg can be missed by a perfectly legal inside racing line.
+export const gateDistances=[0,gateSpacing,2*gateSpacing,3*gateSpacing,380,5*gateSpacing,630,7*gateSpacing,820,9*gateSpacing,10*gateSpacing,11*gateSpacing];
+export function gateDistance(index:number){
+  return Math.floor(index/GATE_COUNT)*courseLength+gateDistances[mod(index,GATE_COUNT)];
+}
+export const gates=gateDistances.map(d=>coursePoint(d));
