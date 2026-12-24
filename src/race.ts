@@ -8,8 +8,8 @@ import {createItemSystem,stepItems,useAIItem,type ItemKind,type ItemSystem} from
 
 export const TOTAL_LAPS=3, KART_RADIUS=1.25;
 export const testColors=['#ef775e','#bba5ed','#64bcd0','#e7a5bd','#88b989','#e5b76b','#a9bdcd','#f7d67a'];
-import {mod,courseLength,gateSpacing,coursePoint,courseProjection,gates,GATE_COUNT} from './course.ts';
-export {courseLength,gateSpacing,coursePoint,courseProjection,gates,GATE_COUNT} from './course.ts';
+import {mod,courseLength,gateSpacing,coursePoint,courseProjection,gates,GATE_COUNT,gateDistance} from './course.ts';
+export {courseLength,gateSpacing,coursePoint,courseProjection,gates,GATE_COUNT,gateDistance} from './course.ts';
 export type RaceProgress={passed:number;distance:number;previous:Point;lapTimes:number[];lastLapAt:number};
 export type RacerController='human'|'ai'|'takeover';
 export type Racer={controller?:RacerController;launching?:boolean;id:string;name:string;color:string;slot:number;player:boolean;state:KartState;progress:RaceProgress;finishedAt:number|null;dnf:boolean;finishPlace:number|null;lane:number;preferredLane:number;stuck:number;bestDistance:number;recoveries:number;ghost:number;item:ItemKind|null;itemReadyAt:number;nextPickupAt:number;shieldUntil:number;stunUntil:number;immuneUntil:number};
@@ -57,8 +57,9 @@ export function updateProgress(race:Race,r:Racer,dt:number){
     const along=courseProjection(s).along;
     if(p.passed===0){const d=along>courseLength/2?along-courseLength:along;p.distance=Math.min(-.001,d);}
     else{
-      const base=(p.passed-1)*gateSpacing,local=mod(along-mod(base,courseLength)+courseLength/2,courseLength)-courseLength/2;
-      p.distance=base+Math.max(-gateSpacing,Math.min(gateSpacing-.001,local));
+      const base=gateDistance(p.passed-1),next=gateDistance(p.passed),prior=gateDistance(p.passed-2);
+      const local=mod(along-mod(base,courseLength)+courseLength/2,courseLength)-courseLength/2;
+      p.distance=base+Math.max(prior-base,Math.min(next-base-.001,local));
     }
   }
   p.previous={x:s.x,z:s.z};
@@ -72,7 +73,7 @@ export function recoverRacer(r:Racer){
 // Modest race pace assistance applies only to AI, based on earned course
 // progress (not physical distance or a skipped checkpoint).
 export function aiRacePace(gap:number){
-  return 1+Math.min(.18,Math.max(0,(gap-18)/145*.18))-Math.min(.10,Math.max(0,(-gap-35)/170*.10));
+  return 1+Math.min(.30,Math.max(0,(gap-12)/110*.30))-Math.min(.12,Math.max(0,(-gap-25)/120*.12));
 }
 export function aiInput(race:Race,r:Racer,dt:number,pace=1):Input{
   if(r.launching){const wanted=Math.atan2(20-r.state.x,-1.8-r.state.z),error=Math.atan2(Math.sin(wanted-r.state.yaw),Math.cos(wanted-r.state.yaw));return {throttle:r.state.speed<15,brake:false,steer:Math.max(-1,Math.min(1,-error*2.6)),drift:false};}
@@ -88,8 +89,8 @@ export function aiInput(race:Race,r:Racer,dt:number,pace=1):Input{
   const wanted=Math.atan2(target.x-s.x,target.z-s.z),error=Math.atan2(Math.sin(wanted-s.yaw),Math.cos(wanted-s.yaw));
   const turn=Math.abs(Math.atan2(Math.sin(future.yaw-Math.atan2(projection.tx,projection.tz)),Math.cos(future.yaw-Math.atan2(projection.tx,projection.tz))));
   const stats=statsFor(r.id);
-  const speed=Math.min(s.boosting>0?stats.boost-3:stats.speed*.98*pace,turn>.42?10.5:turn>.22?13.5:29,Math.abs(error)>.40?10.5:29);
-  return {throttle:s.speed<speed,brake:s.speed>speed+1.0,steer:Math.max(-1,Math.min(1,-error*2.6)),drift:false};
+  const speed=Math.min(s.boosting>0?stats.boost-3:stats.speed*.98*pace,turn>.60?11.5:turn>.30?15.5:32,Math.abs(error)>.48?11.5:32);
+  return {throttle:s.speed<speed+.2,brake:s.speed>speed+1.8,steer:Math.max(-1,Math.min(1,-error*2.6)),drift:false};
 }
 // Directional contact envelope covers the length of the visible vehicles
 // as well as their sides. Contacts conserve most momentum and never kick
